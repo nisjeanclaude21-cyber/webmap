@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SGE4165 – Q1: Cadastral Parcels | Ruhango District</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; }
+    #map { height: 100vh; width: 100%; }
+    #legend {
+      position: absolute; bottom: 30px; right: 10px; z-index: 1000;
+      background: white; padding: 12px 16px; border-radius: 8px;
+      border: 1px solid #ccc; font-size: 13px; min-width: 160px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+    #legend h4 { margin-bottom: 8px; font-size: 14px; font-weight: bold; color: #333; }
+    .legend-item { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .legend-box { width: 18px; height: 18px; border: 1px solid #666; border-radius: 3px; flex-shrink: 0; }
+    #info-bar {
+      position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+      z-index: 1000; background: white; padding: 8px 18px; border-radius: 20px;
+      border: 1px solid #ccc; font-size: 13px; color: #444;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.15); white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+<div id="info-bar">SGE4165 | Q1: Ruhango Cadastral Parcels — Click a parcel to view UPI &amp; Area</div>
+<div id="legend">
+  <h4>Land Use</h4>
+  <div class="legend-item"><div class="legend-box" style="background:#8B4513;"></div> Residential</div>
+  <div class="legend-item"><div class="legend-box" style="background:#90EE90;"></div> Agricultural</div>
+  <div class="legend-item"><div class="legend-box" style="background:#CC0000;"></div> Commercial</div>
+  <div class="legend-item"><div class="legend-box" style="background:#4169E1;"></div> Institutional</div>
+  <div class="legend-item"><div class="legend-box" style="background:#228B22;"></div> Forestry</div>
+  <div class="legend-item"><div class="legend-box" style="background:#808080;"></div> Other</div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+
+  /* ---- Colour function based on Land_use field ---- */
+  function getColor(landUse) {
+    if (!landUse) return '#808080';
+    var lu = landUse.toString().trim().toLowerCase();
+    if (lu === 'residential')   return '#8B4513';
+    if (lu === 'agricultural')  return '#90EE90';
+    if (lu === 'commercial')    return '#CC0000';
+    if (lu === 'institutional') return '#4169E1';
+    if (lu === 'forestry')      return '#228B22';
+    return '#808080';
+  }
+
+  /* ---- Style function ---- */
+  function styleFeature(feature) {
+    return {
+      fillColor:   getColor(feature.properties.Land_use),
+      color:       '#333333',
+      weight:      1,
+      fillOpacity: 0.65,
+      opacity:     1
+    };
+  }
+
+  /* ---- Format area ---- */
+  function formatArea(sqm) {
+    if (!sqm && sqm !== 0) return 'N/A';
+    var val = parseFloat(sqm);
+    if (val >= 10000) return (val / 10000).toFixed(4) + ' ha';
+    return val.toFixed(2) + ' m²';
+  }
+
+  /* ---- Popup and hover on each feature ---- */
+  function onEachFeature(feature, layer) {
+    var props = feature.properties;
+
+    layer.on({
+      mouseover: function(e) {
+        e.target.setStyle({ weight: 2.5, color: '#ffff00', fillOpacity: 0.85 });
+        e.target.bringToFront();
+      },
+      mouseout: function(e) {
+        parcelLayer.resetStyle(e.target);
+      },
+      click: function(e) {
+        /* ---- Q1c: popup displays UPI and Area ---- */
+        var upi     = props.upi       || props.UPI      || 'N/A';
+        var landuse = props.Land_use  || props.Land_Use  || 'N/A';
+        var area    = formatArea(props.Area || props.area);
+
+        var popupContent =
+          '<div style="font-family:Arial,sans-serif;font-size:13px;min-width:200px;">' +
+          '<b style="font-size:14px;">Parcel Details</b>' +
+          '<hr style="margin:6px 0;border-color:#ddd;">' +
+          '<table style="width:100%;border-collapse:collapse;">' +
+          '<tr><td style="color:#666;padding:3px 0;width:80px;">UPI</td>' +
+              '<td style="font-weight:bold;text-align:right;">' + upi + '</td></tr>' +
+          '<tr><td style="color:#666;padding:3px 0;">Land Use</td>' +
+              '<td style="text-align:right;">' +
+              '<span style="background:' + getColor(landuse) + ';color:white;padding:2px 8px;' +
+              'border-radius:4px;font-size:12px;">' + landuse + '</span></td></tr>' +
+          '<tr><td style="color:#666;padding:3px 0;">Area</td>' +
+              '<td style="text-align:right;">' + area + '</td></tr>' +
+          '</table></div>';
+
+        layer.bindPopup(popupContent, { maxWidth: 280 }).openPopup();
+      }
+    });
+  }
+
+  /* ---- Initialise map ---- */
+  var map = L.map('map', { zoomControl: true });
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 20
+  }).addTo(map);
+
+  var parcelLayer;
+
+  /* ---- Load GeoJSON file ---- */
+  function addParcels(geojsonData) {
+    parcelLayer = L.geoJSON(geojsonData, {
+      style: styleFeature,
+      onEachFeature: onEachFeature
+    }).addTo(map);
+
+    if (parcelLayer.getLayers().length > 0) {
+      map.fitBounds(parcelLayer.getBounds(), { padding: [30, 30] });
+    }
+  }
+
+  /* Load parcels.geojson from same folder */
+  fetch('parcels.geojson')
+    .then(function(r) { return r.json(); })
+    .then(addParcels)
+    .catch(function(err) {
+      alert('Could not load parcels.geojson — make sure it is in the same folder as this HTML file.\n\nError: ' + err);
+    });
+
+  L.control.scale({ imperial: false, metric: true }).addTo(map);
+
+</script>
+</body>
+</html>
